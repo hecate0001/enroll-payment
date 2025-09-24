@@ -1,11 +1,18 @@
 <?php
-$payment = null;
+session_start();
 
-// If redirected from PayMongo, process payment and update DB
-if (isset($_GET['amount']) && isset($_GET['student_num'])) {
+$payment = null;
+$referenceNumber = null;
+
+// Only allow payment processing if token is valid and present in session
+if (isset($_GET['token']) && isset($_SESSION['paymongo'][$_GET['token']])) {
+    $token = $_GET['token'];
+    $paymentData = $_SESSION['paymongo'][$token];
+    unset($_SESSION['paymongo'][$token]); // One-time use
+
     include "../../../db/config.php";
-    $amount = floatval($_GET['amount']);
-    $student_num = $_GET['student_num'];
+    $amount = floatval($paymentData['amount']);
+    $student_num = $paymentData['student_num'];
 
     // Get latest enrollment for student
     $enrollmentStmt = $conn->prepare("SELECT * FROM enrollment WHERE student_num = ? ORDER BY id DESC LIMIT 1");
@@ -56,20 +63,21 @@ if (isset($_GET['amount']) && isset($_GET['student_num'])) {
     $stmt->bind_param("i", $payment_id);
     $stmt->execute();
     $payment = $stmt->get_result()->fetch_assoc();
+
     // Generate reference number
     $referenceNumber = 'PAY-' . str_pad($payment['id'], 6, '0', STR_PAD_LEFT) . '-' . date('Ymd', strtotime($payment['paid_at']));
-} else {
-    if ($pid) {
-        include "../../../db/config.php";
-        $stmt = $conn->prepare("SELECT p.id, p.amount, p.paid_at, e.student_num, e.firstName, e.middleName, e.lastName, b.balance FROM payments p LEFT JOIN enrollment e ON p.student_id = e.id LEFT JOIN balance b ON e.id = b.enrollment_id WHERE p.id = ?");
-        $stmt->bind_param("i", $pid);
-        $stmt->execute();
-        $payment = $stmt->get_result()->fetch_assoc();
-    }
-    // Generate reference number (simple format: PAY-<id>-YYYYMMDD)
+} else if (isset($pid)) {
+    // Fallback for direct DB lookup (optional)
+    include "../../../db/config.php";
+    $stmt = $conn->prepare("SELECT p.id, p.amount, p.paid_at, e.student_num, e.firstName, e.middleName, e.lastName, b.balance FROM payments p LEFT JOIN enrollment e ON p.student_id = e.id LEFT JOIN balance b ON e.id = b.enrollment_id WHERE p.id = ?");
+    $stmt->bind_param("i", $pid);
+    $stmt->execute();
+    $payment = $stmt->get_result()->fetch_assoc();
     $referenceNumber = $payment
         ? 'PAY-' . str_pad($payment['id'], 6, '0', STR_PAD_LEFT) . '-' . date('Ymd', strtotime($payment['paid_at']))
         : null;
+} else {
+    $referenceNumber = null;
 }
 ?>
 
@@ -120,7 +128,7 @@ if (isset($_GET['amount']) && isset($_GET['student_num'])) {
             <div class="flex justify-between">
                 <span class="text-gray-400">Name:</span>
                 <span class="font-medium">
-                    <?= htmlspecialchars("{$payment['lastName']}, {$payment['firstName']} {$payment['middleName']}") ?>
+                    <?= htmlspecialchars(trim(($payment['lastName'] ?? '') . ', ' . ($payment['firstName'] ?? '') . ' ' . ($payment['middleName'] ?? ''))) ?>
                 </span>
             </div>
             <div class="flex justify-between">
@@ -133,7 +141,7 @@ if (isset($_GET['amount']) && isset($_GET['student_num'])) {
             </div>
             <div class="flex justify-between mt-4">
                 <span class="text-gray-400 font-semibold">Remaining Balance:</span>
-                <span class="font-semibold text-red-400">₱<?= number_format($payment['balance'] ?? 0, 2) ?></span>
+                <span class="font-semibold text-yellow-400">₱<?= number_format($payment['balance'], 2) ?></span>
             </div>
         </div>
     </div>
@@ -149,7 +157,7 @@ if (isset($_GET['amount']) && isset($_GET['student_num'])) {
 
 <?php else: ?>
     <div class="text-center text-gray-400 text-lg">
-        Payment details not found.
+        Payment details not found or invalid token.
     </div>
 <?php endif; ?>
 

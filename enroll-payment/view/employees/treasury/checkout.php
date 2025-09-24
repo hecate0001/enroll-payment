@@ -1,11 +1,24 @@
 <?php
+
 $secret_key = "sk_test_ZxQwuLRuxwAnuH5eyWLsSqBh"; // secret key
 
 session_start();
+
 if (isset($_POST['amount'])) {
     $amount = floatval($_POST['amount']); // original amount
     $amount_cents = $amount * 100; // for PayMongo
     $student_num = isset($_SESSION['transaction_student']['student_num']) ? $_SESSION['transaction_student']['student_num'] : '';
+
+    // Generate a secure token and store payment info in session
+    $payment_token = bin2hex(random_bytes(16));
+    if (!isset($_SESSION['paymongo'])) {
+        $_SESSION['paymongo'] = [];
+    }
+    $_SESSION['paymongo'][$payment_token] = [
+        'amount' => $amount,
+        'student_num' => $student_num,
+        'created_at' => time()
+    ];
 } else {
     die("No amount provided.");
 }
@@ -25,8 +38,9 @@ $data = [
                 ]
             ],
             "payment_method_types" => ["card", "gcash", "paymaya", "grab_pay"],
-            "success_url" => "http://localhost/enroll(2)/view/employees/treasury/payment_success.php?amount=" . urlencode($amount) . "&student_num=" . urlencode($student_num),
-            "cancel_url" => "http://localhost/enroll(2)/view/employees/treasury/transaction.php"
+            // Only pass the token in the success URL
+            "success_url" => "http://localhost/enroll-payment/view/employees/treasury/payment_success.php?token=" . urlencode($payment_token),
+            "cancel_url" => "http://localhost/enroll-payment/view/employees/treasury/transaction.php"
         ]
     ]
 ];
